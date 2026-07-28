@@ -48,12 +48,19 @@ export default function NoticesPage() {
 
   const effectiveSection = showAllSections ? 'A' : section;
 
-  const matchesSubject = (n: ChangeNotice) => {
-    const codes = n.subjectCodes ?? [];
-    // Event notices aren't tied to a subject, so they're never filtered out here.
-    return codes.length === 0 || codes.some((code) => isSubjectSelected(selectedSubjects, code));
-  };
+ const matchesSubject = (n: ChangeNotice) => {
+  const codes = n.subjectCodes ?? [];
 
+  // Event notices aren't tied to a subject, so they're never filtered out here.
+  return (
+    codes.length === 0 ||
+    codes.some((code) =>
+      isSubjectSelected(selectedSubjects, {
+        subjectCode: code,
+      }),
+    )
+  );
+};
   let scopedNotices = notices.filter((n) => {
     if (n.batch !== selectedBatch) return false;
     if (!showAllSections && n.section !== effectiveSection) return false;
