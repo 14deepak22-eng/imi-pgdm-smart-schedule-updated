@@ -57,10 +57,12 @@ export default function NoticesPage() {
     codes.some((code) =>
       isSubjectSelected(selectedSubjects, {
         subjectCode: code,
+        subjectSection: n.section,
       }),
     )
   );
 };
+  
   let scopedNotices = notices.filter((n) => {
     if (n.batch !== selectedBatch) return false;
     if (!showAllSections && n.section !== effectiveSection) return false;
