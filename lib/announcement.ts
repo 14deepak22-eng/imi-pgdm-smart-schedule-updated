@@ -1,0 +1,27 @@
+/**
+ * Site-wide announcement popup, shown once to every visitor.
+ *
+ * HOW TO USE:
+ * - Edit `title` / `message` below to whatever you want to announce.
+ * - Bump `id` (e.g. "2026-07-26-fees" -> "2026-08-01-exam") any time you
+ *   publish a NEW announcement and want it to show again to everyone,
+ *   including people who already dismissed a previous one.
+ * - Set `startAt` / `endAt` to control the exact window it's live for.
+ *   Outside that window the popup never appears, no matter what.
+ *   Both are optional — leave either one `null` for "no limit" on that side.
+ * - To turn the popup off entirely regardless of the window, set `enabled: false`.
+ *
+ * DATE FORMAT: use ISO strings like '2026-07-26T00:00:00+05:30' (IST offset
+ * shown). Easiest is to just write the date + time in IST and add the
+ * '+05:30' at the end, e.g. '2026-07-27T23:59:59+05:30' for "end of day
+ * tomorrow, IST".
+ */
+export const ANNOUNCEMENT = {
+  enabled: false,
+  id: 'sheet-year-error-26july',
+  title: 'Announcement- Schedule Issue 27th July',
+  message: 'Due to an incorrect year entry in the Google Sheet, classes for 27th July are not showing on the dashboard. Please refer to the Google Sheet directly for 27th July schedule -Deepak Kumar.',
+  // Example: live from right now until end of day tomorrow (IST).
+  startAt: '2026-07-26T00:00:00+05:30' as string | null,
+  endAt: '2026-07-27T17:59:59+05:30' as string | null,
+};
