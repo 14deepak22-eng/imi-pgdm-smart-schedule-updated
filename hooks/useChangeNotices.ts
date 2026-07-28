@@ -1,0 +1,145 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { DaySchedule } from '@/types/timetable';
+import type { ScheduleEvent } from '@/types/events';
+import {
+  diffSchedules,
+  noticeContentKey,
+  type ChangeNotice,
+  type ScheduleSnapshot,
+} from '@/lib/schedule/diffSchedule';
+
+const SNAPSHOT_KEY = 'pgdm-schedule-snapshot';
+const NOTICES_KEY = 'pgdm-change-notices';
+const NOTICE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000; // 1 week
+
+function pruneNotices(notices: ChangeNotice[]): ChangeNotice[] {
+  const cutoff = Date.now() - NOTICE_LIFETIME_MS;
+  return notices.filter((n) => new Date(n.detectedAt).getTime() >= cutoff);
+}
+
+/**
+ * Collapses notices describing the exact same real-world change (same
+ * category/batch/section/message) into a single entry, keeping the first
+ * one encountered. Notices are always stored newest-first, so this keeps
+ * the most recent detection of a repeated change and drops the older
+ * repeats — without ever dropping a genuinely different notice.
+ */
+function dedupeNotices(notices: ChangeNotice[]): ChangeNotice[] {
+  const seen = new Set<string>();
+  const result: ChangeNotice[] = [];
+  for (const notice of notices) {
+    const key = noticeContentKey(notice);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(notice);
+  }
+  return result;
+}
+
+/**
+ * Old notices saved before the `subjectCodes` field existed won't have
+ * it in localStorage — this backfills it to an empty array so pages
+ * that read `notice.subjectCodes` never crash on stale stored data.
+ */
+function migrateNotice(notice: ChangeNotice): ChangeNotice {
+  return { ...notice, subjectCodes: notice.subjectCodes ?? [] };
+}
+
+function readNotices(): ChangeNotice[] {
+  try {
+    const raw = localStorage.getItem(NOTICES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? dedupeNotices(pruneNotices(parsed.map(migrateNotice))) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readSnapshot(): ScheduleSnapshot | null {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface UseChangeNoticesResult {
+  notices: ChangeNotice[];
+  /**
+   * Clears notices. Pass a predicate to clear only matching notices
+   * (e.g. just the currently-viewed batch/section) — omit it to clear
+   * everything.
+   */
+  clearNotices: (predicate?: (notice: ChangeNotice) => boolean) => void;
+}
+
+/**
+ * Detects changes to the sheet by comparing each successful fetch against
+ * the last-seen snapshot (stored in this browser). Any difference — a
+ * class added/removed/changed, a new or removed event — becomes a
+ * "notice" that stays visible for 1 week, then is automatically pruned.
+ *
+ * The very first time this runs (no prior snapshot saved yet), it just
+ * establishes the baseline without generating notices — otherwise every
+ * new visitor would see the entire term's worth of classes as "new".
+ */
+export function useChangeNotices(
+  classes: DaySchedule[],
+  events: ScheduleEvent[],
+  serverFetchedAt: string | null,
+): UseChangeNoticesResult {
+  const [notices, setNotices] = useState<ChangeNotice[]>([]);
+  const hasData = classes.length > 0 || events.length > 0;
+
+  useEffect(() => {
+    if (!hasData) return;
+
+    queueMicrotask(() => {
+      const prevSnapshot = readSnapshot();
+      const existingNotices = readNotices();
+      const next: ScheduleSnapshot = { classes, events };
+      // Prefer the server's own fetch time — identical for every visitor
+      // who hit the same 5-minute cached response — over this browser's
+      // local clock, so notices show the same time to everyone instead
+      // of "whenever I personally happened to refresh."
+      const detectedAt = serverFetchedAt ?? new Date().toISOString();
+
+      let updatedNotices = pruneNotices(existingNotices);
+
+      if (prevSnapshot) {
+        const newNotices = diffSchedules(prevSnapshot, next, detectedAt);
+        if (newNotices.length > 0) {
+          updatedNotices = dedupeNotices(pruneNotices([...newNotices, ...updatedNotices]));
+        }
+      }
+
+      try {
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(next));
+        localStorage.setItem(NOTICES_KEY, JSON.stringify(updatedNotices));
+      } catch {
+        // Storage unavailable — notices just won't persist across visits.
+      }
+
+      setNotices(updatedNotices);
+    });
+    // Re-run whenever the underlying data actually changes (a new fetch
+    // resolved) — comparing serialized content, not just array identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(classes), JSON.stringify(events)]);
+
+  const clearNotices = (predicate?: (notice: ChangeNotice) => boolean) => {
+    const remaining = predicate ? notices.filter((n) => !predicate(n)) : [];
+    setNotices(remaining);
+    try {
+      localStorage.setItem(NOTICES_KEY, JSON.stringify(remaining));
+    } catch {
+      // Storage unavailable — clearing just won't persist across visits.
+    }
+  };
+
+  return { notices, clearNotices };
+}
